@@ -9,6 +9,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -18,42 +21,19 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Generate Android Project & Gradle
+      - name: Create Project Files
         run: |
-          # 1. ดาวน์โหลด Gradle 8.7 มาติดตั้งชั่วคราวเพื่อสร้าง Wrapper
-          echo "Downloading Gradle..."
-          curl -sL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o gradle.zip
-          unzip -q gradle.zip
-          export PATH=$PWD/gradle-8.7/bin:$PATH
+          mkdir -p app/src/main/java/com/gbm4/tracker app/src/main/res
+          
+          echo 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }' > settings.gradle.kts
+          echo 'dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }' >> settings.gradle.kts
+          echo 'rootProject.name = "GBM4Tracker"' >> settings.gradle.kts
+          echo 'include(":app")' >> settings.gradle.kts
 
-          # 2. สร้างโครงสร้างโฟลเดอร์โปรเจกต์
-          mkdir -p app/src/main/java/com/gbm4/tracker
+          echo 'plugins { id("com.android.application") version "8.5.0" apply false; id("org.jetbrains.kotlin.android") version "1.9.24" apply false }' > build.gradle.kts
 
-          cat << 'EOF' > settings.gradle.kts
-          pluginManagement {
-              repositories { google(); mavenCentral(); gradlePluginPortal() }
-          }
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories { google(); mavenCentral() }
-          }
-          rootProject.name = "GBM4Tracker"
-          include(":app")
-          EOF
-
-          cat << 'EOF' > build.gradle.kts
-          plugins {
-              id("com.android.application") version "8.5.0" apply false
-              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
-          }
-          EOF
-
-          cat << 'EOF' > gradle.properties
-          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
-          android.useAndroidX=true
-          kotlin.code.style=official
-          android.nonTransitiveRClass=true
-          EOF
+          echo 'org.gradle.jvmargs=-Xmx2048m' > gradle.properties
+          echo 'android.useAndroidX=true' >> gradle.properties
 
           cat << 'EOF' > app/build.gradle.kts
           plugins {
@@ -97,7 +77,7 @@ jobs:
               <uses-permission android:name="android.permission.INTERNET" />
               <application
                   android:allowBackup="true"
-                  android:label="GBM4 Longitudinal Tracker"
+                  android:label="GBM4 Tracker"
                   android:supportsRtl="true"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true">
@@ -110,6 +90,8 @@ jobs:
           </manifest>
           EOF
 
+      - name: Write MainActivity.kt
+        run: |
           cat << 'EOF' > app/src/main/java/com/gbm4/tracker/MainActivity.kt
           package com.gbm4.tracker
 
@@ -177,71 +159,28 @@ jobs:
 
           class LocalGbmDbHelper(context: Context) : SQLiteOpenHelper(context, "gbm4_local.db", null, 2) {
               override fun onCreate(db: SQLiteDatabase) {
-                  db.execSQL("""
-                      CREATE TABLE records (
-                          id INTEGER PRIMARY KEY AUTOINCREMENT,
-                          record_date TEXT,
-                          stage TEXT,
-                          weight_kg TEXT,
-                          height_cm TEXT,
-                          wbc TEXT,
-                          hgb TEXT,
-                          plt TEXT,
-                          anc TEXT,
-                          doctor_summary TEXT,
-                          mri_folder_path TEXT,
-                          ai_analysis TEXT
-                      )
-                  """.trimIndent())
+                  db.execSQL("CREATE TABLE records (id INTEGER PRIMARY KEY AUTOINCREMENT, record_date TEXT, stage TEXT, weight_kg TEXT, height_cm TEXT, wbc TEXT, hgb TEXT, plt TEXT, anc TEXT, doctor_summary TEXT, mri_folder_path TEXT, ai_analysis TEXT)")
               }
               override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-                  db.execSQL("DROP TABLE IF EXISTS records")
-                  onCreate(db)
+                  db.execSQL("DROP TABLE IF EXISTS records"); onCreate(db)
               }
               fun insertRecord(r: CycleRecord): Long {
                   val v = ContentValues().apply {
-                      put("record_date", r.recordDate)
-                      put("stage", r.stage)
-                      put("weight_kg", r.weightKg)
-                      put("height_cm", r.heightCm)
-                      put("wbc", r.wbc)
-                      put("hgb", r.hgb)
-                      put("plt", r.plt)
-                      put("anc", r.anc)
-                      put("doctor_summary", r.doctorSummary)
-                      put("mri_folder_path", r.mriFolderPath)
-                      put("ai_analysis", r.aiAnalysis)
+                      put("record_date", r.recordDate); put("stage", r.stage); put("weight_kg", r.weightKg); put("height_cm", r.heightCm)
+                      put("wbc", r.wbc); put("hgb", r.hgb); put("plt", r.plt); put("anc", r.anc)
+                      put("doctor_summary", r.doctorSummary); put("mri_folder_path", r.mriFolderPath); put("ai_analysis", r.aiAnalysis)
                   }
                   return writableDatabase.insert("records", null, v)
               }
               fun updateAiAnalysis(id: Long, analysis: String) {
-                  val v = ContentValues().apply { put("ai_analysis", analysis) }
-                  writableDatabase.update("records", v, "id = ?", arrayOf(id.toString()))
+                  writableDatabase.update("records", ContentValues().apply { put("ai_analysis", analysis) }, "id = ?", arrayOf(id.toString()))
               }
-              fun deleteRecord(id: Long) {
-                  writableDatabase.delete("records", "id = ?", arrayOf(id.toString()))
-              }
+              fun deleteRecord(id: Long) { writableDatabase.delete("records", "id = ?", arrayOf(id.toString())) }
               fun getAllRecords(): List<CycleRecord> {
                   val list = mutableListOf<CycleRecord>()
-                  val c = readableDatabase.rawQuery("SELECT * FROM records ORDER BY id ASC", null)
-                  c.use {
-                      while (it.moveToNext()) {
-                          list.add(
-                              CycleRecord(
-                                  id = it.getLong(0),
-                                  recordDate = it.getString(1) ?: "",
-                                  stage = it.getString(2) ?: "",
-                                  weightKg = it.getString(3) ?: "",
-                                  heightCm = it.getString(4) ?: "",
-                                  wbc = it.getString(5) ?: "",
-                                  hgb = it.getString(6) ?: "",
-                                  plt = it.getString(7) ?: "",
-                                  anc = it.getString(8) ?: "",
-                                  doctorSummary = it.getString(9) ?: "",
-                                  mriFolderPath = it.getString(10) ?: "",
-                                  aiAnalysis = it.getString(11) ?: ""
-                              )
-                          )
+                  readableDatabase.rawQuery("SELECT * FROM records ORDER BY id ASC", null).use { c ->
+                      while (c.moveToNext()) {
+                          list.add(CycleRecord(c.getLong(0), c.getString(1) ?: "", c.getString(2) ?: "", c.getString(3) ?: "", c.getString(4) ?: "", c.getString(5) ?: "", c.getString(6) ?: "", c.getString(7) ?: "", c.getString(8) ?: "", c.getString(9) ?: "", c.getString(10) ?: "", c.getString(11) ?: ""))
                       }
                   }
                   return list
@@ -250,118 +189,79 @@ jobs:
 
           object LocalZipManager {
               fun saveAndUnzip(context: Context, uri: Uri): String {
-                  val destDir = File(context.filesDir, "mri_sessions_${System.currentTimeMillis()}")
+                  val destDir = File(context.filesDir, "mri_${System.currentTimeMillis()}")
                   if (!destDir.exists()) destDir.mkdirs()
-                  context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                      ZipInputStream(inputStream).use { zis ->
+                  context.contentResolver.openInputStream(uri)?.use { input ->
+                      ZipInputStream(input).use { zis ->
                           var ze = zis.nextEntry
                           while (ze != null) {
-                              val file = File(destDir, ze.name)
-                              if (ze.isDirectory) {
-                                  file.mkdirs()
-                              } else {
-                                  file.parentFile?.mkdirs()
-                                  FileOutputStream(file).use { fos ->
-                                      BufferedOutputStream(fos).use { bos ->
-                                          val bytesIn = ByteArray(4096)
-                                          var read = zis.read(bytesIn)
-                                          while (read != -1) {
-                                              bos.write(bytesIn, 0, read)
-                                              read = zis.read(bytesIn)
-                                          }
-                                      }
-                                  }
+                              val f = File(destDir, ze.name)
+                              if (ze.isDirectory) f.mkdirs() else {
+                                  f.parentFile?.mkdirs()
+                                  FileOutputStream(f).use { fos -> BufferedOutputStream(fos).use { bos ->
+                                      val buf = ByteArray(4096); var len = zis.read(buf)
+                                      while (len != -1) { bos.write(buf, 0, len); len = zis.read(buf) }
+                                  }}
                               }
-                              zis.closeEntry()
-                              ze = zis.nextEntry
+                              zis.closeEntry(); ze = zis.nextEntry
                           }
                       }
                   }
                   return destDir.absolutePath
               }
-
               fun getFirstImageBitmap(folderPath: String): Bitmap? {
-                  val dir = File(folderPath)
-                  if (!dir.exists()) return null
-                  val imageFile = dir.walkTopDown().find { 
-                      it.isFile && (it.extension.equals("jpg", true) || it.extension.equals("png", true) || it.extension.equals("jpeg", true))
-                  }
-                  return if (imageFile != null) BitmapFactory.decodeFile(imageFile.absolutePath) else null
+                  val f = File(folderPath).walkTopDown().find { it.isFile && it.extension.lowercase(Locale.ROOT) in listOf("jpg", "jpeg", "png") }
+                  return if (f != null) BitmapFactory.decodeFile(f.absolutePath) else null
               }
-
               fun getImagesAsBase64List(folderPath: String): List<Pair<String, String>> {
-                  val results = mutableListOf<Pair<String, String>>()
-                  val dir = File(folderPath)
-                  if (!dir.exists()) return results
-                  val allImageFiles = dir.walkTopDown()
-                      .filter { it.isFile && (it.extension.equals("jpg", true) || it.extension.equals("png", true) || it.extension.equals("jpeg", true) || it.extension.equals("dcm", true)) }
-                      .sortedBy { it.name }
-                      .toList()
-                  if (allImageFiles.isEmpty()) return results
-                  val step = if (allImageFiles.size > 10) allImageFiles.size / 10 else 1
-                  val selectedFiles = allImageFiles.indices.step(step).map { allImageFiles[it] }.take(12)
-                  selectedFiles.forEach { file ->
-                      val bmp = BitmapFactory.decodeFile(file.absolutePath)
-                      if (bmp != null) {
-                          val scaledBmp = Bitmap.createScaledBitmap(bmp, 512, 512, true)
+                  val res = mutableListOf<Pair<String, String>>()
+                  val files = File(folderPath).walkTopDown().filter { it.isFile && it.extension.lowercase(Locale.ROOT) in listOf("jpg", "jpeg", "png", "dcm") }.sortedBy { it.name }.toList()
+                  if (files.isEmpty()) return res
+                  val step = if (files.size > 10) files.size / 10 else 1
+                  files.indices.step(step).map { files[it] }.take(12).forEach { file ->
+                      BitmapFactory.decodeFile(file.absolutePath)?.let { bmp ->
+                          val scaled = Bitmap.createScaledBitmap(bmp, 512, 512, true)
                           val stream = ByteArrayOutputStream()
-                          scaledBmp.compress(Bitmap.CompressFormat.JPEG, 80, stream)
-                          val b64 = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-                          results.add(Pair(file.name, b64))
+                          scaled.compress(Bitmap.CompressFormat.JPEG, 80, stream)
+                          res.add(Pair(file.name, Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)))
                       }
                   }
-                  return results
+                  return res
               }
           }
 
           object GeminiMedicalAnalyzer {
-              suspend fun analyzeLongitudinal(
-                  apiKey: String,
-                  allRecords: List<CycleRecord>,
-                  targetRecord: CycleRecord
-              ): String = withContext(Dispatchers.IO) {
+              suspend fun analyzeLongitudinal(apiKey: String, allRecords: List<CycleRecord>, targetRecord: CycleRecord): String = withContext(Dispatchers.IO) {
                   if (apiKey.isBlank()) return@withContext "กรุณาใส่ Gemini API Key ในเมนูตั้งค่าก่อนเริ่มวิเคราะห์"
                   try {
-                      val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
-                      val partsArray = JSONArray()
+                      val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
+                      val parts = JSONArray()
                       val sb = StringBuilder()
-                      sb.appendLine("คุณคือผู้ช่วย AI เชี่ยวชาญด้าน Neuro-oncology สำหรับติดตามผู้ป่วย Glioblastoma (GBM Grade 4)")
-                      sb.appendLine("วิเคราะห์เปรียบเทียบต่อเนื่อง (Longitudinal Analysis) ตั้งแต่ MRI ครั้งแรก หลังผ่าตัด และ Follow-up ทุก 3 เดือน ร่วมกับผลเลือด CBC น้ำหนัก ส่วนสูง และสรุปแพทย์")
-                      sb.appendLine("โปรดสรุปครอบคลุมประเด็น: 1) การเปลี่ยนแปลงของภาพ MRI แต่ละรอบและจุดที่ต้องระวัง 2) Protocol ภาพ 3) แนวโน้มผลเลือด CBC และโภชนาการ 4) คำแนะนำสำหรับปรึกษาแพทย์")
-                      allRecords.forEachIndexed { idx, rec ->
-                          sb.appendLine("ครั้งที่ ${idx + 1} [${rec.stage}] วันที่: ${rec.recordDate} | นน.: ${rec.weightKg}kg | สูง: ${rec.heightCm}cm")
-                          sb.appendLine("CBC: WBC=${rec.wbc}, Hgb=${rec.hgb}, PLT=${rec.plt}, ANC=${rec.anc} | สรุปแพทย์: ${rec.doctorSummary}")
+                      sb.appendLine("คุณคือผู้ช่วย AI เชี่ยวชาญด้าน Neuro-oncology สำหรับผู้ป่วย Glioblastoma (GBM Grade 4)")
+                      sb.appendLine("จงวิเคราะห์เปรียบเทียบต่อเนื่อง (Longitudinal Analysis) ตั้งแต่ MRI ครั้งแรก หลังผ่าตัด และ Follow-up ทุก 3 เดือน ร่วมกับผลเลือด CBC น้ำหนัก ส่วนสูง และสรุปแพทย์")
+                      sb.appendLine("โปรดสรุปครอบคลุม: 1) การเปลี่ยนแปลง MRI และจุดที่ต้องระวัง 2) Protocol ภาพ 3) แนวโน้ม CBC/โภชนาการ 4) ประเด็นปรึกษาแพทย์")
+                      allRecords.forEachIndexed { i, r ->
+                          sb.appendLine("รอบที่ ${i + 1} [${r.stage}] วันที่: ${r.recordDate} | นน.: ${r.weightKg}kg | สูง: ${r.heightCm}cm | WBC:${r.wbc}, Hgb:${r.hgb}, PLT:${r.plt}, ANC:${r.anc} | แพทย์: ${r.doctorSummary}")
                       }
-                      sb.appendLine("วิเคราะห์เชิงลึกรอบ [${targetRecord.stage}] วันที่ ${targetRecord.recordDate}:")
-                      partsArray.put(JSONObject().put("text", sb.toString()))
-
-                      for (rec in allRecords.filter { it.id <= targetRecord.id }) {
-                          if (rec.mriFolderPath.isNotBlank()) {
-                              val images = LocalZipManager.getImagesAsBase64List(rec.mriFolderPath)
-                              if (images.isNotEmpty()) {
-                                  partsArray.put(JSONObject().put("text", "ซีเควนซ์ภาพ MRI รอบ [${rec.stage}] วันที่ ${rec.recordDate}:"))
-                                  images.forEach { (name, b64) ->
-                                      partsArray.put(JSONObject().put("text", "ไฟล์: $name"))
-                                      partsArray.put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", b64)))
-                                  }
+                      parts.put(JSONObject().put("text", sb.toString()))
+                      allRecords.filter { it.id <= targetRecord.id }.forEach { r ->
+                          if (r.mriFolderPath.isNotBlank()) {
+                              LocalZipManager.getImagesAsBase64List(r.mriFolderPath).forEach { (name, b64) ->
+                                  parts.put(JSONObject().put("text", "ภาพ MRI [${r.stage}] $name:"))
+                                  parts.put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", b64)))
                               }
                           }
                       }
-
-                      val payload = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", partsArray)))
-                      val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                          requestMethod = "POST"
-                          setRequestProperty("Content-Type", "application/json")
-                          doOutput = true
+                      val payload = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+                      val conn = (url.openConnection() as HttpURLConnection).apply {
+                          requestMethod = "POST"; setRequestProperty("Content-Type", "application/json"); doOutput = true
                       }
                       conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
                       val code = conn.responseCode
-                      val resText = if (code in 200..299) conn.inputStream.bufferedReader().readText() else (conn.errorStream?.bufferedReader()?.readText() ?: "HTTP $code")
-                      if (code !in 200..299) return@withContext "API Error ($code): $resText"
-                      JSONObject(resText).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
-                  } catch (e: Exception) {
-                      "Error: ${e.message}"
-                  }
+                      val txt = if (code in 200..299) conn.inputStream.bufferedReader().readText() else (conn.errorStream?.bufferedReader()?.readText() ?: "Error $code")
+                      if (code !in 200..299) return@withContext "API Error ($code): $txt"
+                      JSONObject(txt).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+                  } catch (e: Exception) { "Error: ${e.message}" }
               }
           }
 
@@ -386,18 +286,11 @@ jobs:
               var analyzingId by remember { mutableStateOf<Long?>(null) }
 
               Scaffold(
-                  topBar = {
-                      TopAppBar(
-                          title = { Text("GBM4 Local MRI ZIP Tracker", fontWeight = FontWeight.Bold) },
-                          actions = { IconButton(onClick = { showSet = true }) { Icon(Icons.Default.Settings, "Key") } }
-                      )
-                  },
-                  floatingActionButton = {
-                      FloatingActionButton(onClick = { showAdd = true }) { Icon(Icons.Default.Add, "Add") }
-                  }
+                  topBar = { TopAppBar(title = { Text("GBM4 Local Tracker", fontWeight = FontWeight.Bold) }, actions = { IconButton(onClick = { showSet = true }) { Icon(Icons.Default.Settings, "Key") } }) },
+                  floatingActionButton = { FloatingActionButton(onClick = { showAdd = true }) { Icon(Icons.Default.Add, "Add") } }
               ) { padding ->
                   Column(Modifier.padding(padding).fillMaxSize().padding(12.dp)) {
-                      Text("รองรับ ZIP ภาพ MRI หลักพันภาพ & SQLite ในเครื่อง 100% (${records.size} รอบ)", style = MaterialTheme.typography.labelMedium)
+                      Text("SQLite + ZIP MRI ในเครื่อง (${records.size} รอบ)", style = MaterialTheme.typography.labelMedium)
                       Spacer(Modifier.height(8.dp))
                       LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                           items(records, key = { it.id }) { rec ->
@@ -409,13 +302,11 @@ jobs:
                                       }
                                       Text("น้ำหนัก: ${rec.weightKg} kg | ส่วนสูง: ${rec.heightCm} cm")
                                       Text("CBC -> WBC: ${rec.wbc} | Hgb: ${rec.hgb} | PLT: ${rec.plt} | ANC: ${rec.anc}")
-                                      if (rec.doctorSummary.isNotBlank()) Text("สรุปแพทย์: ${rec.doctorSummary}")
-                                      
+                                      if (rec.doctorSummary.isNotBlank()) Text("แพทย์: ${rec.doctorSummary}")
                                       if (rec.mriFolderPath.isNotBlank()) {
-                                          val bmp = remember(rec.mriFolderPath) { LocalZipManager.getFirstImageBitmap(rec.mriFolderPath) }
-                                          if (bmp != null) {
+                                          LocalZipManager.getFirstImageBitmap(rec.mriFolderPath)?.let { bmp ->
                                               Spacer(Modifier.height(6.dp))
-                                              Image(bmp.asImageBitmap(), "MRI ZIP Preview", Modifier.fillMaxWidth().height(170.dp))
+                                              Image(bmp.asImageBitmap(), "MRI", Modifier.fillMaxWidth().height(160.dp))
                                           }
                                       }
                                       Spacer(Modifier.height(6.dp))
@@ -434,7 +325,7 @@ jobs:
                                       ) {
                                           Icon(Icons.Default.Analytics, null)
                                           Spacer(Modifier.width(6.dp))
-                                          Text(if (analyzingId == rec.id) "AI กำลังวิเคราะห์ภาพซีเควนซ์..." else "ให้ AI วิเคราะห์เทียบ MRI ZIP & CBC")
+                                          Text(if (analyzingId == rec.id) "กำลังวิเคราะห์..." else "ให้ AI วิเคราะห์เทียบประวัติ")
                                       }
                                       if (rec.aiAnalysis.isNotBlank()) {
                                           Spacer(Modifier.height(6.dp))
@@ -462,7 +353,7 @@ jobs:
               if (showAdd) {
                   val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
                   var dt by remember { mutableStateOf(today) }
-                  var st by remember { mutableStateOf("MRI ครั้งแรก (Pre-op)") }
+                  var st by remember { mutableStateOf("Pre-op") }
                   var wt by remember { mutableStateOf("") }
                   var ht by remember { mutableStateOf("") }
                   var wbc by remember { mutableStateOf("") }
@@ -471,17 +362,16 @@ jobs:
                   var anc by remember { mutableStateOf("") }
                   var doc by remember { mutableStateOf("") }
                   var zipPath by remember { mutableStateOf("") }
-                  
                   val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
                       if (uri != null) zipPath = LocalZipManager.saveAndUnzip(context, uri)
                   }
                   AlertDialog(
                       onDismissRequest = { showAdd = false },
-                      title = { Text("บันทึกรอบตรวจ (แนบไฟล์ ZIP MRI)") },
+                      title = { Text("เพิ่มข้อมูลรอบตรวจ") },
                       text = {
                           Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                              OutlinedTextField(dt, { dt = it }, label = { Text("วันที่") })
-                              OutlinedTextField(st, { st = it }, label = { Text("ช่วงรักษา (Pre-op / Post-op / FU 3M)") })
+                              OutlinedTextField(dt, { dt = it }, label = { Text("วันที่ (YYYY-MM-DD)") })
+                              OutlinedTextField(st, { st = it }, label = { Text("ช่วง (Pre-op / Post-op / FU 3M)") })
                               Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                   OutlinedTextField(wt, { wt = it }, label = { Text("นน.(kg)") }, modifier = Modifier.weight(1f))
                                   OutlinedTextField(ht, { ht = it }, label = { Text("สูง(cm)") }, modifier = Modifier.weight(1f))
@@ -494,9 +384,9 @@ jobs:
                                   OutlinedTextField(plt, { plt = it }, label = { Text("PLT") }, modifier = Modifier.weight(1f))
                                   OutlinedTextField(anc, { anc = it }, label = { Text("ANC") }, modifier = Modifier.weight(1f))
                               }
-                              OutlinedTextField(doc, { doc = it }, label = { Text("ผลสรุปแพทย์") })
+                              OutlinedTextField(doc, { doc = it }, label = { Text("สรุปแพทย์") })
                               Button(onClick = { picker.launch("application/zip") }, modifier = Modifier.fillMaxWidth()) {
-                                  Text(if (zipPath.isBlank()) "เลือกไฟล์ ZIP ภาพซีเควนซ์ MRI" else "แตกไฟล์ ZIP สำเร็จ ✓")
+                                  Text(if (zipPath.isBlank()) "เลือกไฟล์ ZIP MRI" else "เลือกไฟล์ ZIP แล้ว ✓")
                               }
                           }
                       },
@@ -512,13 +402,10 @@ jobs:
           }
           EOF
 
-      - name: Generate Gradle Wrapper & Build APK
-        run: |
-          export PATH=$PWD/gradle-8.7/bin:$PATH
-          gradle wrapper --gradle-version 8.7
-          ./gradlew assembleDebug
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug
 
-      - name: Upload APK
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: GBM4-Tracker-APK
