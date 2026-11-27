@@ -1,4 +1,4 @@
-name: Build GBM4 Tracker APK (ZIP Support)
+name: Build GBM4 Tracker APK
 
 on:
   push:
@@ -18,10 +18,17 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Generate Android Project & Single-File App
+      - name: Generate Android Project & Gradle
         run: |
+          # 1. ดาวน์โหลด Gradle 8.7 มาติดตั้งชั่วคราวเพื่อสร้าง Wrapper
+          echo "Downloading Gradle..."
+          curl -sL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o gradle.zip
+          unzip -q gradle.zip
+          export PATH=$PWD/gradle-8.7/bin:$PATH
+
+          # 2. สร้างโครงสร้างโฟลเดอร์โปรเจกต์
           mkdir -p app/src/main/java/com/gbm4/tracker
-          
+
           cat << 'EOF' > settings.gradle.kts
           pluginManagement {
               repositories { google(); mavenCentral(); gradlePluginPortal() }
@@ -507,6 +514,7 @@ jobs:
 
       - name: Generate Gradle Wrapper & Build APK
         run: |
+          export PATH=$PWD/gradle-8.7/bin:$PATH
           gradle wrapper --gradle-version 8.7
           ./gradlew assembleDebug
 
